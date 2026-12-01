@@ -190,6 +190,7 @@ function run(opts) {
             calls.injectionStates.push({
                 facebook: cmp.gtmFacebookConsentMode,
                 openai: cmp.gtmOpenAiConsentMode,
+                microsoftUet: cmp.gtmMicrosoftUetConsentMode,
                 enableConsentMode: cmp.enableConsentMode,
                 googleDefaultSet: cmp.gtmGoogleConsentModeDefaultSet,
                 containerId: cmp.gtmTemplateContainerId,
@@ -953,10 +954,11 @@ console.log("\n19. Vendor selectors, ownership contract, and minimal permissions
     const topLevel = parameters.map((param) => param.name);
     const settableOrder = flatten(parameters)
         .filter((param) => HOLDS_NO_VALUE.indexOf(param.type) === -1).map((param) => param.name);
-    check("the form opens on the CMP identifiers, then the three consent modes",
+    check("the form opens on the CMP identifiers, then the four consent modes",
         settableOrder[0] === "partnerId" && settableOrder[1] === "configId" &&
-        JSON.stringify(topLevel.slice(-4)) === JSON.stringify(["consent Mode",
-            "facebookConsentModeGroup", "openAiConsentModeGroup", "Cookies"]),
+        JSON.stringify(topLevel.slice(-5)) === JSON.stringify(["consent Mode",
+            "facebookConsentModeGroup", "openAiConsentModeGroup", "microsoftUetConsentModeGroup",
+            "Cookies"]),
         JSON.stringify({firstFields: settableOrder.slice(0, 3), topLevel: topLevel}));
     // The sections below the opening declare NO condition, and that is a DECISION rather than an
     // omission. They used to wait for the configuration id; the identifiers then moved inside the
@@ -980,7 +982,7 @@ console.log("\n19. Vendor selectors, ownership contract, and minimal permissions
     // The witness is firstGated > 0: a tree that lost its identifiers would otherwise satisfy the
     // rule by having no opening to locate, and every section would read as correctly declared.
     check("no section below the identifiers declares a condition it cannot resolve",
-        firstGated > 0 && below.length === 4 &&
+        firstGated > 0 && below.length === 5 &&
         below.every((param) => param.enablingConditions === undefined),
         JSON.stringify(parameters.map((param, index) => [param.name, index < firstGated,
             (param.enablingConditions || []).map((condition) => condition.paramName)])));
@@ -1309,7 +1311,11 @@ console.log("\n19. Vendor selectors, ownership contract, and minimal permissions
             // OUR OWN list, not a publisher's: the consent namespace is created by this template or
             // by the consent script, never supplied by the page. The rule this guard enforces is
             // about calling back into a method the PUBLISHER put there.
-            row[0] !== "ABconsentCMP.openai.preQueue.push"), JSON.stringify(rows));
+            row[0] !== "ABconsentCMP.openai.preQueue.push" &&
+            // Called only once the UET library has replaced the pending list with its own object:
+            // that object's command API, the same standing as an initialized OpenAI pixel. A pending
+            // list, the page's or ours, is rebuilt instead (section 28).
+            row[0] !== "uetq.push"), JSON.stringify(rows));
     check("the removed check leaves no permission behind",
         !rows.some((row) => row[0] === "fbq.queue.splice" || row[0] === "oaiq.queue.splice" ||
             row[0] === "_fbq.queue"), JSON.stringify(rows));
@@ -2701,6 +2707,101 @@ console.log("\n27. Meta measurements are held out of the drained list until the 
         editor.calls.defaults[1].wait_for_update === 1000 &&
         editor.calls.defaults[1].ad_storage === "denied",
         JSON.stringify(editor.calls.defaults[1]));
+}
+
+console.log("\n28. The Microsoft UET default is prepared ahead of the UET tag");
+{
+    const UET_ON = {microsoftUetConsentMode: true};
+    const readsOf = (r, name) => (r.calls.cookieReads[name] || 0);
+    const REFUSAL = {ad_storage: "denied", wait_for_update: 1000};
+    const GRANT = {ad_storage: "granted"};
+    const listOf = (r) => JSON.parse(JSON.stringify(r.globals.uetq === undefined ? null : r.globals.uetq));
+
+    const IDS = {partnerId: "1020", configId: "public"};
+    const off = run({sddan: SDDAN_LOCAL, data: IDS, cookies: {"__sdgcm": "2.u:1:1"}});
+    check("unchecked: nothing is written under uetq", off.globals.uetq === undefined,
+        JSON.stringify(listOf(off)));
+    check("unchecked: the CMP is told the box is off before it is requested",
+        off.calls.injectionStates.length > 0 && off.calls.injectionStates[0].microsoftUet === false,
+        JSON.stringify(off.calls.injectionStates));
+
+    // Read strictly, like the Meta and OpenAI boxes: a value that is not the boolean true is off.
+    const loose = run({sddan: SDDAN_LOCAL, data: Object.assign({}, IDS, {microsoftUetConsentMode: "true"})});
+    check("a non-boolean value is read as unchecked",
+        loose.globals.uetq === undefined && loose.calls.injectionStates.length > 0 &&
+        loose.calls.injectionStates[0].microsoftUet === false,
+        JSON.stringify({list: listOf(loose), states: loose.calls.injectionStates}));
+
+    const fresh = run({sddan: SDDAN_LOCAL, data: Object.assign({}, IDS, UET_ON)});
+    check("checked, nothing stored: the default refuses and waits for an update",
+        JSON.stringify(listOf(fresh)) === JSON.stringify(["consent", "default", REFUSAL]),
+        JSON.stringify(listOf(fresh)));
+    check("checked: the CMP is told the box is on before it is requested",
+        fresh.calls.injectionStates.length > 0 && fresh.calls.injectionStates[0].microsoftUet === true,
+        JSON.stringify(fresh.calls.injectionStates));
+
+    const granted = run({sddan: SDDAN_LOCAL, data: UET_ON,
+        cookies: {"__sdgcm": "2.g:1:0000000~u:1:1", "euconsent-v2": "CP..."}});
+    check("checked, stored bit 1 beside a consent record: the default grants, with no wait",
+        JSON.stringify(listOf(granted)) === JSON.stringify(["consent", "default", GRANT]),
+        JSON.stringify(listOf(granted)));
+
+    // The bit can outlive the record it came from, so without a record it is not replayed.
+    const orphan = run({sddan: SDDAN_LOCAL, data: UET_ON, cookies: {"__sdgcm": "2.u:1:1"}});
+    check("checked, stored bit 1 with no consent record: the default refuses and waits",
+        JSON.stringify(listOf(orphan)) === JSON.stringify(["consent", "default", REFUSAL]),
+        JSON.stringify(listOf(orphan)));
+    for (const record of ["sdconsent-v2", "usprivacy"]) {
+        const cookies = {"__sdgcm": "2.u:1:1"};
+        cookies[record] = "1YNN";
+        const r = run({sddan: SDDAN_LOCAL, data: UET_ON, cookies});
+        check(`${record} counts as a consent record`,
+            JSON.stringify(listOf(r)) === JSON.stringify(["consent", "default", GRANT]),
+            JSON.stringify(listOf(r)));
+    }
+    const empty = run({sddan: SDDAN_LOCAL, data: UET_ON, cookies: {"__sdgcm": "2.u:1:1", "euconsent-v2": ""}});
+    check("an empty record does not count",
+        JSON.stringify(listOf(empty)) === JSON.stringify(["consent", "default", REFUSAL]),
+        JSON.stringify(listOf(empty)));
+
+    const refused = run({sddan: SDDAN_LOCAL, data: UET_ON, cookies: {"__sdgcm": "2.u:1:0", "euconsent-v2": "CP..."}});
+    check("checked, stored bit 0: the default refuses",
+        JSON.stringify(listOf(refused)) === JSON.stringify(["consent", "default", REFUSAL]),
+        JSON.stringify(listOf(refused)));
+
+    // Pinned on the READ as in section 23: the marker short-circuits, the container is not consulted.
+    const marked = run({sddan: SDDAN_LOCAL, data: UET_ON,
+        cookies: {"__gpcactive": "1", "__sdgcm": "2.u:1:1", "euconsent-v2": "CP..."}});
+    check("the marker refuses the UET default even when the stored bit grants",
+        JSON.stringify(listOf(marked)) === JSON.stringify(["consent", "default", REFUSAL]),
+        JSON.stringify(listOf(marked)));
+    check("and the container is NOT consulted", readsOf(marked, "__sdgcm") === 0,
+        String(readsOf(marked, "__sdgcm")));
+
+    // A pending list keeps its commands, after the default, and its own push is never called.
+    const pageList = ["event", "purchase", {revenue_value: 1}];
+    pageList.push = () => { throw new Error("the page's push was called"); };
+    const pending = run({sddan: SDDAN_LOCAL, data: UET_ON, globals: {uetq: pageList}});
+    check("a pending list gets the default first, then its own commands, unchanged",
+        JSON.stringify(listOf(pending)) === JSON.stringify(["consent", "default", REFUSAL,
+            "event", "purchase", {revenue_value: 1}]),
+        JSON.stringify(listOf(pending)));
+
+    // Once the library has started, its object stays in place and receives the default.
+    const received = [];
+    const started = {push: function () { received.push(Array.prototype.slice.call(arguments)); }};
+    const live = run({sddan: SDDAN_LOCAL, data: UET_ON, globals: {uetq: started}});
+    check("a started library keeps its object and receives the default through it",
+        live.globals.uetq === started &&
+        JSON.stringify(received) === JSON.stringify([["consent", "default", REFUSAL]]),
+        JSON.stringify(received));
+
+    // Anything else under that name is not ours to replace.
+    const foreign = {};
+    const other = run({sddan: SDDAN_LOCAL, data: UET_ON, globals: {uetq: foreign}});
+    check("an unrelated value under uetq is left alone",
+        other.globals.uetq === foreign && Object.keys(foreign).length === 0,
+        JSON.stringify(other.globals.uetq));
 }
 
 // Assertion floor: deleting a test section must fail loudly rather than reporting a vacuous green.

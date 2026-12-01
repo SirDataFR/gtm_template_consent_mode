@@ -11,7 +11,7 @@ ___INFO___
 {
   "type": "TAG",
   "id": "cvt_NGJ2P",
-  "version": 1.84,
+  "version": 1.85,
   "securityGroups": [],
   "displayName": "ABconsent (Sirdata CMP) | Google Consent Mode",
   "categories": [
@@ -1659,6 +1659,24 @@ ___TEMPLATE_PARAMETERS___
   },
   {
     "type": "GROUP",
+    "name": "microsoftUetConsentModeGroup",
+    "displayName": "Microsoft UET Consent Mode",
+    "help": "Designed for the Microsoft Advertising Universal Event Tracking (UET) tag built into Google Tag Manager. Custom HTML and third-party templates are not guaranteed. This control coordinates consent commands; it does not prevent the UET script from being downloaded by another tag.",
+    "groupStyle": "ZIPPY_OPEN",
+    "subParams": [
+      {
+        "type": "CHECKBOX",
+        "name": "microsoftUetConsentMode",
+        "checkboxText": "Activate Microsoft UET Consent Mode",
+        "simpleValueType": true,
+        "defaultValue": false,
+        "alwaysInSummary": true,
+        "help": "Checked, this tag sets the Microsoft UET consent default (ad_storage) before your UET tag runs: granted only when a still-valid choice stored on this site allows it, denied otherwise and whenever the CMP honors a Global Privacy Control signal. If your CMP uses the IAB TCF, UET then stops reading the TC string and follows these Consent Mode commands (ad_storage) instead. The CMP sends every update, which requires Microsoft UET to be enabled in your CMP configuration; without it, UET stays denied for all visitors. Unchecked, this tag sends no UET consent command and Microsoft UET follows your CMP configuration."
+      }
+    ]
+  },
+  {
+    "type": "GROUP",
     "name": "Cookies",
     "displayName": "Cookie management",
     "groupStyle": "ZIPPY_OPEN",
@@ -1747,7 +1765,7 @@ ___TEMPLATE_PARAMETERS___
 
 ___SANDBOXED_JS_FOR_WEB_TEMPLATE___
 
-const currentVersion = '1.84';
+const currentVersion = '1.85';
 
 const callInWindow = require('callInWindow');
 const aliasInWindow = require('aliasInWindow');
@@ -1767,6 +1785,7 @@ const ABconsentCMP = copyFromWindow('ABconsentCMP') || {};
 const cmpLoaded = typeof(ABconsentCMP.enableConsentMode) !== 'undefined';
 const facebookConsentModeEnabled = data.facebookConsentMode === true;
 const openAiConsentModeEnabled = data.openAiConsentMode === true;
+const microsoftUetConsentModeEnabled = data.microsoftUetConsentMode === true;
 const googleConsentModeEnabled = data.consentMode !== false;
 
 // These settings DECIDE -- the two below and the Consent Mode switch further down. They do not
@@ -1787,6 +1806,9 @@ const googleConsentModeEnabled = data.consentMode !== false;
 // Activation only, for both: once the CMP is up it owns every subsequent update.
 ABconsentCMP.gtmFacebookConsentMode = facebookConsentModeEnabled;
 ABconsentCMP.gtmOpenAiConsentMode = openAiConsentModeEnabled;
+// Unlike the two above, an unchecked UET box does not turn anything off: it leaves Microsoft UET
+// to the CMP configuration, as before this setting existed.
+ABconsentCMP.gtmMicrosoftUetConsentMode = microsoftUetConsentModeEnabled;
 
 if (!cmpLoaded) {
   const copyFromDataLayer = require('copyFromDataLayer');
@@ -2530,6 +2552,41 @@ const prepareOpenAiDefault = (granted) => {
   aliasInWindow('oaiq.q', 'oaiq.queue');
 };
 
+// UET reads a FLAT list: a command is three consecutive entries. While that list is pending, the
+// default goes first and the list is rebuilt and put back whole, ahead of anything already waiting,
+// so no method of the page is called. Once the UET library has started, the same name holds its own
+// object, and the default goes through that object's command API. Anything else under that name is
+// left alone.
+const prepareMicrosoftUetDefault = (granted) => {
+  const consent = {ad_storage: granted ? 'granted' : 'denied'};
+  if (!granted) {
+    consent.wait_for_update = 1000;
+  }
+  if (typeof(copyFromWindow('uetq.length')) === 'number') {
+    const pending = copyFromWindow('uetq') || [];
+    const commands = ['consent', 'default', consent];
+    for (let i = 0; i < pending.length; i++) {
+      commands.push(pending[i]);
+    }
+    setInWindow('uetq', commands, true);
+    return;
+  }
+  if (typeof(copyFromWindow('uetq.push')) === 'function') {
+    callInWindow('uetq.push', 'consent', 'default', consent);
+    return;
+  }
+  if (typeof(copyFromWindow('uetq')) === 'undefined') {
+    setInWindow('uetq', ['consent', 'default', consent], false);
+  }
+};
+
+// The stored UET grant is replayed only beside a consent record. The consent-mode cookie is
+// rewritten on every page view, while a GDPR record keeps the expiry set when the visitor chose:
+// once that record has expired, the bit can outlive the consent it describes. These are the three
+// records the CMP writes (see the exemption list above).
+const hasConsentRecord = () => readFirstCookie('euconsent-v2') !== '' ||
+  readFirstCookie('sdconsent-v2') !== '' || readFirstCookie('usprivacy') !== '';
+
 const META_TEMPORARY_MARKER = '__abconsent_temporary__';
 
 // EVERY consent entry is dropped, not just this template's own provisional one, and that is the
@@ -2728,6 +2785,12 @@ if (openAiConsentModeEnabled) {
   // the container and then overwrites what it found -- same emitted value, one cookie consulted
   // whose answer cannot change the outcome.
   prepareOpenAiDefault(!gpcActive && readStoredVendorConsent(getCookieSegments(), 'o') === true);
+}
+if (microsoftUetConsentModeEnabled) {
+  // Same chain as OpenAI: the privacy marker short-circuits, then the stored 'u' bit, else a refusal.
+  // The bit is read only when a consent record is present (`hasConsentRecord` above).
+  prepareMicrosoftUetDefault(!gpcActive && hasConsentRecord() &&
+    readStoredVendorConsent(getCookieSegments(), 'u') === true);
 }
 if (facebookConsentModeEnabled) {
   // Same rule as OpenAI above: negative unless the stored state says otherwise, and the privacy
@@ -3676,6 +3739,123 @@ ___WEB_PERMISSIONS___
                   {
                     "type": 8,
                     "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "uetq"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "uetq.length"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "uetq.push"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
                   },
                   {
                     "type": 8,
