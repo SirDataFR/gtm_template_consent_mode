@@ -15,6 +15,9 @@
 homepage: "https://www.abconsent.com/"
 documentation: "https://cmp.docs.sirdata.net/v/en/script-management/google-consent-mode"
 versions:
+  - sha: aae4c227353d6e87ad3ad1a40e360f98b3fe3dc4
+    changeNotes: add documentation
+
   - sha: 2bc28ec94957116b4e882e1cdec31eaff3a9ab79
     changeNotes: add Microsoft UET Consent Mode
 
