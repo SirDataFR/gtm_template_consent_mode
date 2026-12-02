@@ -97,6 +97,11 @@ ___TEMPLATE_PARAMETERS___
         ]
       },
       {
+        "type": "LABEL",
+        "name": "triggerNotice",
+        "displayName": "Trigger for this tag: Consent Initialization - All Pages.\u003cbr\u003eTrigger for configuration tags that rely on a consent mode (Google tag, Facebook and OpenAI pixels): Initialization - All Pages, not Consent Initialization, so that this tag sets their consent defaults first.\u003cbr\u003eTrigger for the Microsoft UET page load tag: DOM Ready (see the Microsoft UET Consent Mode section).\u003cbr\u003e\u003cbr\u003e"
+      },
+      {
         "alwaysInSummary": true,
         "valueValidators": [
           {
@@ -1661,7 +1666,7 @@ ___TEMPLATE_PARAMETERS___
     "type": "GROUP",
     "name": "microsoftUetConsentModeGroup",
     "displayName": "Microsoft UET Consent Mode",
-    "help": "Designed for the Microsoft Advertising Universal Event Tracking (UET) tag built into Google Tag Manager. Custom HTML and third-party templates are not guaranteed. This control coordinates consent commands; it does not prevent the UET script from being downloaded by another tag.",
+    "help": "Designed for the Microsoft Advertising Universal Event Tracking (UET) tag built into Google Tag Manager. Custom HTML and third-party templates are not guaranteed. Fire your UET page load tag on DOM Ready, not on an earlier trigger: UET applies consent commands only once the page has been parsed. This control coordinates consent commands; it does not prevent the UET script from being downloaded by another tag.",
     "groupStyle": "ZIPPY_OPEN",
     "subParams": [
       {
