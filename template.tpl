@@ -1671,7 +1671,7 @@ ___TEMPLATE_PARAMETERS___
         "simpleValueType": true,
         "defaultValue": false,
         "alwaysInSummary": true,
-        "help": "Checked, this tag sets the Microsoft UET consent default (ad_storage) before your UET tag runs: granted only when a still-valid choice stored on this site allows it, denied otherwise and whenever the CMP honors a Global Privacy Control signal. If your CMP uses the IAB TCF, UET then stops reading the TC string and follows these Consent Mode commands (ad_storage) instead. The CMP sends every update, which requires Microsoft UET to be enabled in your CMP configuration; without it, UET stays denied for all visitors. Unchecked, this tag sends no UET consent command and Microsoft UET follows your CMP configuration."
+        "help": "Checked, this tag sets the Microsoft UET consent default (ad_storage) before your UET tag runs: granted only when a still-valid choice stored on this site allows it, denied otherwise and whenever the CMP honors a Global Privacy Control signal. If your CMP uses the IAB TCF, UET then stops reading the TC string and follows these Consent Mode commands (ad_storage) instead. The CMP sends every update, which requires Microsoft UET to be enabled in your CMP configuration; without it, the CMP refuses UET. Unchecked, this tag sends no UET consent command and Microsoft UET follows your CMP configuration."
       }
     ]
   },
