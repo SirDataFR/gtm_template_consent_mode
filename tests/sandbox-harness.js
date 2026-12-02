@@ -1211,6 +1211,18 @@ console.log("\n19. Vendor selectors, ownership contract, and minimal permissions
     check("the heading asks for a review by a data protection officer",
         formCopy.indexOf("DPO") !== -1 && formCopy.indexOf("review the result") !== -1,
         formCopy.slice(0, 400));
+    // Where the vendor tags fire decides whether the defaults this tag prepares reach them in time,
+    // and no field of this form can enforce it: the instruction is the only safeguard, so it is
+    // pinned here. UET is named apart because it reads its commands later than the others.
+    check("the form says which trigger the vendor tags use",
+        formCopy.indexOf("Trigger for this tag: Consent Initialization - All Pages") !== -1 &&
+        formCopy.indexOf("Initialization - All Pages, not Consent Initialization") !== -1 &&
+        formCopy.indexOf("Microsoft UET page load tag: DOM Ready") !== -1,
+        formCopy.slice(0, 600));
+    // The UET section gives the reason, where a publisher who opens only that section looks.
+    check("the UET section names its own trigger",
+        ((byName("microsoftUetConsentModeGroup") || {}).help || "").indexOf("on DOM Ready") !== -1,
+        String((byName("microsoftUetConsentModeGroup") || {}).help));
     check("the form still offers to create an account",
         formCopy.indexOf("Create a free") !== -1 && formCopy.indexOf("abconsent.com") !== -1);
     // The reason to turn a consent mode on at all: the vendor's own SDK reads the signal and holds
