@@ -11,7 +11,7 @@ ___INFO___
 {
   "type": "TAG",
   "id": "cvt_NGJ2P",
-  "version": 1.85,
+  "version": 1.86,
   "securityGroups": [],
   "displayName": "ABconsent (Sirdata CMP) | Google Consent Mode",
   "categories": [
@@ -155,7 +155,7 @@ ___TEMPLATE_PARAMETERS___
     "groupStyle": "ZIPPY_OPEN",
     "subParams": [
       {
-        "help": "Leave this checked to let the template set the Google Consent Mode default state. Every signal starts denied, and a returning visitor\u0027s recorded choice is replayed as soon as the page loads, so no measurement is lost waiting for the banner. Uncheck it only if Google Consent Mode is already handled elsewhere on the page: unchecked means off here — no default from this tag, no update from the CMP — and not \u0027fall back to the setting stored in my Sirdata account\u0027, which this page never reads.",
+        "help": "Leave this checked to let the template set the Google Consent Mode default state. Where a consent notice is shown, the signals start denied except security, which stays granted; in the United States, functionality starts granted too. A returning visitor\u0027s recorded choice is replayed as soon as the page loads, so no measurement is lost waiting for the banner. Uncheck it only if Google Consent Mode is already handled elsewhere on the page: unchecked means off here — no default from this tag, no update from the CMP — and not \u0027fall back to the setting stored in my Sirdata account\u0027, which this page never reads.",
         "type": "CHECKBOX",
         "name": "consentMode",
         "checkboxText": "Activate Google Consent Mode",
@@ -264,7 +264,7 @@ ___TEMPLATE_PARAMETERS___
           },
           {
             "param": {
-              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for functionality purposes.",
+              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for functionality purposes. If every row that uses this signal grants it, it stays granted even after the visitor refuses.",
               "macrosInSelect": false,
               "selectItems": [
                 {
@@ -290,7 +290,7 @@ ___TEMPLATE_PARAMETERS___
           },
           {
             "param": {
-              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for security purposes.",
+              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for security purposes. If every row that uses this signal grants it, it stays granted even after the visitor refuses.",
               "macrosInSelect": false,
               "selectItems": [
                 {
@@ -1770,7 +1770,7 @@ ___TEMPLATE_PARAMETERS___
 
 ___SANDBOXED_JS_FOR_WEB_TEMPLATE___
 
-const currentVersion = '1.85';
+const currentVersion = '1.86';
 
 const callInWindow = require('callInWindow');
 const aliasInWindow = require('aliasInWindow');
@@ -2236,11 +2236,13 @@ const applyGpcRefusal = (consentObject) => {
 //
 // Greece appears once, as `GR`. The CMP's list also carries `EL`, the statistical code for the
 // same country, which is not a region value here and would match nobody.
+//
+// The United States is regulated too, and has its own row below: the regulation there is an
+// opt-out from sale and sharing, which does not cover the functionality signal.
 const REGULATED_REGIONS = [
   'AT', 'BE', 'BG', 'BL', 'BR', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB',
   'GF', 'GP', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MF', 'MQ', 'MT',
-  'NC', 'NL', 'NO', 'PF', 'PL', 'PM', 'PT', 'RE', 'RO', 'SE', 'SI', 'SK', 'WF', 'YT',
-  'US'
+  'NC', 'NL', 'NO', 'PF', 'PL', 'PM', 'PT', 'RE', 'RO', 'SE', 'SI', 'SK', 'WF', 'YT'
 ];
 
 // What the tag emits when the publisher has not taken the defaults over -- that is, the nominal
@@ -2282,22 +2284,33 @@ const REGULATED_REGIONS = [
 // answer, and an answer is only ever coming where a notice is shown. The global row therefore
 // carries none.
 const AUTOMATIC_CONSENT_SETTINGS = [{
-  // THE REGULATED PERIMETER -- the visitors who are shown a notice, so the three signals a notice
-  // is about start refused and wait for the answer.
+  // THE REGULATED PERIMETER -- the visitors who are asked for their consent, so the signals a
+  // notice is about start refused and wait for the answer. `functionality_storage` is one of them:
+  // it covers preferences such as the language, and the CMP grants it with the visitor's consent
+  // to storing information on the device.
   //
-  // `functionality_storage` and `security_storage` are GRANTED here, not denied. They are not what
-  // a notice asks about: one keeps the page working, the other keeps sign-in and anti-fraud
-  // working, and denying them buys no protection while breaking both for every visitor until the
-  // answer arrives. This is the same position the served stub and bootstrap take.
+  // `security_storage` is GRANTED: it covers sign-in and fraud prevention, which a notice does not
+  // ask about. The CMP reads it in the published summary and keeps it granted after a refusal.
+  ad_storage: 'denied',
+  analytics_storage: 'denied',
+  personalization_storage: 'denied',
+  functionality_storage: 'denied',
+  security_storage: 'granted',
+  wait_for_update: 1000,
+  region: REGULATED_REGIONS
+}, {
+  // THE UNITED STATES -- the same row with `functionality_storage` granted. An objection to sale
+  // and sharing leaves it alone (see `GPC_DENIED_SIGNALS`), so refusing it before the visitor has
+  // answered would be stricter than the objection itself.
   ad_storage: 'denied',
   analytics_storage: 'denied',
   personalization_storage: 'denied',
   functionality_storage: 'granted',
   security_storage: 'granted',
   wait_for_update: 1000,
-  region: REGULATED_REGIONS
+  region: ['US']
 }, {
-  // THE GLOBAL ROW -- no region, so it is the status for every visitor the row above does not
+  // THE GLOBAL ROW -- no region, so it is the status for every visitor the rows above do not
   // name. It GRANTS, and that is what the documented region table says the unnamed case already
   // is: "Non specifie | granted | Utilise la valeur par defaut de 'granted'". Stating it makes
   // that explicit instead of leaning on the ambient default.
@@ -2331,6 +2344,9 @@ const AUTOMATIC_CONSENT_SETTINGS = [{
 const consentSettings = (data.overrideDefaultConsent === true && data.customConsentSettings &&
     data.customConsentSettings.length > 0) ? data.customConsentSettings : AUTOMATIC_CONSENT_SETTINGS;
 
+// The summary of a signal over several rows: a refusal, once met, stays.
+const restrictiveSide = (summary, value) => summary === 'denied' ? summary : value;
+
 // generate object
 const generateConsentObject = function(setting) {
   let consentObject = {};
@@ -2358,6 +2374,11 @@ const generateConsentObject = function(setting) {
   // the literal `denied` rather than what the row says -- deliberately, and unchanged here. A row
   // that grants is the global status for visitors nobody regulates; the summary describes the
   // restrictive side, which is the one a handoff has to be right about.
+  //
+  // The two others follow the same rule from what the rows say: `granted` only when every row that
+  // uses the signal grants it. The CMP keeps a signal published as granted through a refusal, and
+  // it cannot tell which row applied to this visitor, so one row that refuses is enough to let the
+  // signal follow the visitor's choice.
   if (setting.ad_storage !== 'not used') {
     consentObject.ad_storage = setting.ad_storage;
     defaultConsent.ad_storage = 'denied';
@@ -2375,12 +2396,12 @@ const generateConsentObject = function(setting) {
 
   if (setting.functionality_storage !== 'not used') {
     consentObject.functionality_storage = setting.functionality_storage;
-    defaultConsent.functionality_storage = (consentSettings.length == 1 || (setting.region && setting.region === 'ALL')) ? setting.functionality_storage : (defaultConsent.functionality_storage == 'not used' ? setting.functionality_storage : defaultConsent.functionality_storage);
+    defaultConsent.functionality_storage = restrictiveSide(defaultConsent.functionality_storage, setting.functionality_storage);
   }
 
   if (setting.security_storage !== 'not used') {
     consentObject.security_storage = setting.security_storage;
-    defaultConsent.security_storage = (consentSettings.length == 1 || (setting.region && setting.region === 'ALL')) ? setting.security_storage : (defaultConsent.security_storage == 'not used' ? setting.security_storage : defaultConsent.security_storage);
+    defaultConsent.security_storage = restrictiveSide(defaultConsent.security_storage, setting.security_storage);
   }
 
   if (setting.wait_for_update && setting.wait_for_update > 0) {
@@ -2843,15 +2864,15 @@ if (googleConsentModeEnabled) {
     //
     // THERE IS NO FOURTH BRANCH, and there used to be: a US perimeter test that forced the five
     // signals to denied when nothing had been recorded. It is gone, for two reasons pointing the
-    // same way. In the automatic state it decided nothing -- the regional row already carries `US`
-    // and is already all-denied. And on a row a publisher wrote by hand it OVERRODE them: they
+    // same way. In the automatic state it decided nothing -- the `US` row already refuses those
+    // five. And on a row a publisher wrote by hand it OVERRODE them: they
     // stated a value for their own perimeter and this replaced it. A declared table is applied as
     // declared, and nothing here second-guesses it.
     //
     // The deeper reason, and the one that should stop it coming back in any shape: THERE IS NO
     // REGION TO TEST HERE. A row NAMES a perimeter in its `region` list and the consent platform
     // is what matches the visitor against it -- this code never learns where the visitor is, in
-    // either mode. Which is also why the automatic regional row names `US` whole rather than the
+    // either mode. Which is also why the automatic state names `US` whole rather than the
     // states a US regulation covers: not knowing, it refuses the lot, and the served CMP is what
     // grants again once the server has resolved the state.
     if (gpcActive) {

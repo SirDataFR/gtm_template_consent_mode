@@ -353,9 +353,10 @@ function purgeEvent(cookieList) {
 console.log("\n1. With no cookie at all: the ordinary path");
 {
     const r = run({sddan: SDDAN_LOCAL});
-    check("two defaults set: the regulated perimeter, then the global one",
-        r.calls.defaults.length === 2 && r.calls.defaults[0].region &&
-        r.calls.defaults[1].region === undefined,
+    check("three defaults set: the regulated perimeter, the United States, then the global one",
+        r.calls.defaults.length === 3 && r.calls.defaults[0].region &&
+        JSON.stringify(r.calls.defaults[1].region) === JSON.stringify(["US"]) &&
+        r.calls.defaults[2].region === undefined,
         JSON.stringify(r.calls.defaults.map((d) => d.region)));
     check("default all denied", r.calls.defaults[0].ad_storage === "denied" && r.calls.defaults[0].analytics_storage === "denied");
     check("wait_for_update preserved at 1000", r.calls.defaults[0].wait_for_update === 1000, JSON.stringify(r.calls.defaults[0]));
@@ -452,7 +453,7 @@ console.log("\n6. The template NEVER writes this cookie -- whatever the scope");
     // the four assertions above.
     const temoin = run({sddan: SDDAN_LOCAL});
     check("witness -- it still pushes its defaults but no update",
-        temoin.calls.defaults.length === 2 && temoin.calls.updates.length === 0);
+        temoin.calls.defaults.length === 3 && temoin.calls.updates.length === 0);
 }
 
 console.log("\n12. Segmented container: only the segment we own is read");
@@ -671,14 +672,20 @@ console.log("\n14. The marker SHORT-CIRCUITS the default: nothing else is consul
     check("the plain country value is not special either",
         usPlain.calls.defaults[0].ad_storage === "granted",
         JSON.stringify(usPlain.calls.defaults[0]));
-    // AUTOMATIC mode is where the US denial lives, and it is carried by the perimeter row rather
-    // than by a test: `US` sits in the regional list, which is all-denied.
+    // AUTOMATIC mode is where the US denial lives, and it is carried by a row of its own rather
+    // than by a test.
     const auto = run({sddan: SDDAN_LOCAL});
-    check("AUTO: the US is denied, by the perimeter row",
-        auto.calls.defaults[0].region.indexOf("US") >= 0 &&
-        auto.calls.defaults[0].ad_storage === "denied" &&
-        auto.calls.defaults[0].analytics_storage === "denied",
-        JSON.stringify(auto.calls.defaults[0]));
+    const autoUs = auto.calls.defaults.filter((d) => d.region && d.region.indexOf("US") >= 0);
+    check("AUTO: the US is denied, by its own row",
+        autoUs.length === 1 && autoUs[0].region.length === 1 &&
+        autoUs[0].ad_storage === "denied" && autoUs[0].ad_user_data === "denied" &&
+        autoUs[0].ad_personalization === "denied" && autoUs[0].analytics_storage === "denied" &&
+        autoUs[0].personalization_storage === "denied" && autoUs[0].wait_for_update === 1000,
+        JSON.stringify(autoUs));
+    // An objection to sale and sharing leaves these two alone, so the US default does as well.
+    check("AUTO: the US keeps functionality and security granted",
+        autoUs[0].functionality_storage === "granted" && autoUs[0].security_storage === "granted",
+        JSON.stringify(autoUs));
 
     // Outside that perimeter NOTHING changes: the configured regional default stands. Without
     // this the US rule above would be satisfied by a template denying everything everywhere.
@@ -1539,7 +1546,7 @@ console.log("\n21. Activation overrides and loader ordering");
     }});
     check("a tag saved before the Google box existed keeps Google Consent Mode on",
         neverSaved.globals.ABconsentCMP.enableConsentMode === true &&
-        neverSaved.calls.defaults.length === 2 &&
+        neverSaved.calls.defaults.length === 3 &&
         JSON.parse(neverSaved.globals.ABconsentCMP.gtmTemplateDefaultConsent || "{}").ad_storage === "denied",
         JSON.stringify(neverSaved.globals.ABconsentCMP));
     // The nominal path: nothing declared, so the automatic default state is what goes out. A
@@ -1548,16 +1555,15 @@ console.log("\n21. Activation overrides and loader ordering");
     const automatic = run({sddan: SDDAN_LOCAL, data: {partnerId: "1020", configId: "public"}});
     const auto = automatic.calls.defaults[0] || {};
     check("the automatic default state is emitted once per perimeter",
-        automatic.calls.defaults.length === 2, JSON.stringify(automatic.calls.defaults));
+        automatic.calls.defaults.length === 3, JSON.stringify(automatic.calls.defaults));
     check("the automatic default state refuses what the notice is about",
         auto.ad_storage === "denied" && auto.ad_user_data === "denied" &&
         auto.ad_personalization === "denied" && auto.analytics_storage === "denied" &&
-        auto.personalization_storage === "denied", JSON.stringify(auto));
-    // And grants the two that are not. One keeps the page working, the other keeps sign-in and
-    // anti-fraud working; denying them buys no protection and breaks both until the answer arrives.
-    check("and grants the two a notice is not about",
-        auto.functionality_storage === "granted" && auto.security_storage === "granted",
+        auto.personalization_storage === "denied" && auto.functionality_storage === "denied",
         JSON.stringify(auto));
+    // And grants the one that is not: security covers sign-in and fraud prevention.
+    check("and grants security, which a notice is not about",
+        auto.security_storage === "granted", JSON.stringify(auto));
     // A default awaiting an answer, so there IS something to wait for -- and it names the regions
     // where a regulation applies, which is what leaves everywhere else to the global row.
     check("the regulated default waits for an update and names its perimeter",
@@ -1596,8 +1602,37 @@ console.log("\n21. Activation overrides and loader ordering");
     check("the automatic state is handed to the CMP as a real snapshot",
         handoff.ad_storage === "denied" && handoff.analytics_storage === "denied" &&
         handoff.personalization_storage === "denied" &&
-        handoff.functionality_storage === "granted" && handoff.security_storage === "granted",
+        handoff.functionality_storage === "denied" && handoff.security_storage === "granted",
         JSON.stringify(handoff));
+    // The CMP keeps a signal published as granted through a refusal, and it cannot tell which row
+    // applied to this visitor. So one row that refuses is enough to publish the refusal, whatever
+    // the order of the rows and whichever of them is the global one.
+    const row = (region, functionality, security) => ({ad_storage: "denied",
+        analytics_storage: "denied", personalization_storage: "denied",
+        functionality_storage: functionality, security_storage: security,
+        wait_for_update: 1000, region: region});
+    const published = (rows) => {
+        const r = run({sddan: SDDAN_LOCAL, data: Object.assign(withRows(rows),
+            {partnerId: "1020", configId: "public"})});
+        const summary = JSON.parse(r.globals.ABconsentCMP.gtmTemplateDefaultConsent || "{}");
+        return summary.functionality_storage + "/" + summary.security_storage;
+    };
+    [
+        ["one row that grants", [row("ALL", "granted", "granted")], "granted/granted"],
+        ["one row that refuses", [row("ALL", "denied", "denied")], "denied/denied"],
+        ["every row grants", [row("ALL", "granted", "granted"), row("FR", "granted", "granted")],
+            "granted/granted"],
+        ["a country refuses after a global grant",
+            [row("ALL", "granted", "granted"), row("FR", "denied", "granted")], "denied/granted"],
+        ["a country refuses before a global grant",
+            [row("FR", "denied", "granted"), row("ALL", "granted", "granted")], "denied/granted"],
+        ["the global row refuses what a country grants",
+            [row("FR", "granted", "granted"), row("ALL", "granted", "denied")], "granted/denied"],
+        ["a row that does not use the signal has no say",
+            [row("ALL", "not used", "granted"), row("FR", "granted", "not used")],
+            "granted/granted"],
+        ["no row uses the signal", [row("ALL", "not used", "not used")], "not used/not used"]
+    ].forEach((c) => check("published summary: " + c[0], published(c[1]) === c[2], published(c[1])));
     // One request, and it is the bundle. The page is prepared by this tag -- queues and defaults
     // -- so a request in front of the bundle would spend a round trip re-doing that work.
     check("the loader asks for the bundle and nothing in front of it",
@@ -2196,31 +2231,36 @@ console.log("\n25. A second consent authority never reaches the list the pixel d
         JSON.stringify(commandList(marque.globals.fbq.queue)));
 }
 
-console.log("\n26. A regional refusal, then a global one that carries the ad signals");
+console.log("\n26. Two regional refusals, then a global row that carries the ad signals");
 {
-    // The documented shape: one region-scoped default for the perimeter where a notice is shown,
+    // The documented shape: region-scoped defaults for the perimeters where a notice is shown,
     // and one region-less default that is the status for everyone else.
     const r = run({sddan: SDDAN_LOCAL});
     const defauts = r.calls.defaults;
-    check("witness -- two defaults", defauts.length === 2,
+    check("witness -- three defaults", defauts.length === 3,
         JSON.stringify(defauts.map((d) => d.region)));
 
     const regional = defauts[0];
-    const global = defauts[1];
-    check("the first names the perimeter, the second names no region",
-        regional.region && regional.region.length > 0 && global.region === undefined,
+    const us = defauts[1];
+    const global = defauts[2];
+    check("the first names the perimeter, the second the United States, the third no region",
+        regional.region && regional.region.length > 0 &&
+        JSON.stringify(us.region) === JSON.stringify(["US"]) && global.region === undefined,
         JSON.stringify(defauts.map((d) => d.region)));
 
     // The regional row refuses what the notice is about, and waits, because an answer is coming
-    // there. It does NOT refuse the other two: one keeps the page working, the other keeps sign-in
-    // and anti-fraud working, and neither is what a notice asks about.
+    // there. It does NOT refuse security, which covers sign-in and fraud prevention.
     check("the regional row denies what the notice is about and waits",
         regional.ad_storage === "denied" && regional.analytics_storage === "denied" &&
-        regional.personalization_storage === "denied" && regional.wait_for_update === 1000,
+        regional.personalization_storage === "denied" &&
+        regional.functionality_storage === "denied" && regional.wait_for_update === 1000,
         JSON.stringify(regional));
-    check("and grants the two it is not about",
-        regional.functionality_storage === "granted" && regional.security_storage === "granted",
-        JSON.stringify(regional));
+    check("and grants security, which it is not about",
+        regional.security_storage === "granted", JSON.stringify(regional));
+    check("the US row differs from it by functionality alone",
+        JSON.stringify(Object.assign({}, us, {region: 0, functionality_storage: "denied"})) ===
+        JSON.stringify(Object.assign({}, regional, {region: 0})) &&
+        us.functionality_storage === "granted", JSON.stringify(us));
 
     // THE assertion of this section: the global row GRANTS. That is what the documented region
     // table says the unnamed case already is -- stating it makes it explicit rather than leaning
@@ -2240,11 +2280,12 @@ console.log("\n26. A regional refusal, then a global one that carries the ad sig
     check("and does not make gtag wait, there being no answer coming",
         !global.wait_for_update, JSON.stringify(global));
 
-    // The perimeter is the CMP's own list plus the US, not one invented here.
+    // The perimeter is the CMP's own list, not one invented here.
     const regule = regional.region || [];
-    check("the perimeter carries the EEA, the UK, Switzerland, Brazil and the US",
-        ["FR", "DE", "IT", "GB", "CH", "BR", "US"].every((c) => regule.indexOf(c) >= 0),
+    check("the perimeter carries the EEA, the UK, Switzerland and Brazil",
+        ["FR", "DE", "IT", "GB", "CH", "BR"].every((c) => regule.indexOf(c) >= 0),
         JSON.stringify(regule));
+    check("and leaves the US to its own row", regule.indexOf("US") === -1, JSON.stringify(regule));
     check("and the overseas territories a country code would not match",
         ["MQ", "GP", "RE", "YT", "GF"].every((c) => regule.indexOf(c) >= 0), JSON.stringify(regule));
     // Everywhere else is covered by the global row rather than by being named.
@@ -2257,15 +2298,15 @@ console.log("\n26. A regional refusal, then a global one that carries the ad sig
     // visitor outside the perimeter -- keeps the granted global row, and that is the case the
     // reported defect was about.
     const gpc = run({sddan: SDDAN_LOCAL, cookies: {"__gpcactive": "1", "__sdgcm": "2.g:1:1111111"}});
-    check("a privacy marker denies both rows, global one included",
-        gpc.calls.defaults.length === 2 &&
+    check("a privacy marker denies every row, global one included",
+        gpc.calls.defaults.length === 3 &&
         gpc.calls.defaults.every((d) => d.ad_storage === "denied"),
         JSON.stringify(gpc.calls.defaults));
 
     const stocke = run({sddan: SDDAN_LOCAL,
         cookies: {"__sdgcm": "1.1111111", "euconsent-v2": "CP..."}});
-    check("a recorded choice is replayed onto both",
-        stocke.calls.defaults.length === 2 &&
+    check("a recorded choice is replayed onto every row",
+        stocke.calls.defaults.length === 3 &&
         stocke.calls.defaults.every((d) => d.ad_storage === "granted"),
         JSON.stringify(stocke.calls.defaults));
 
