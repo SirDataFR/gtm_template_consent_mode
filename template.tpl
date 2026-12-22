@@ -155,7 +155,7 @@ ___TEMPLATE_PARAMETERS___
     "groupStyle": "ZIPPY_OPEN",
     "subParams": [
       {
-        "help": "Leave this checked to let the template set the Google Consent Mode default state. Where a consent notice is shown, the signals start denied except security, which stays granted; in the United States, functionality starts granted too. A returning visitor\u0027s recorded choice is replayed as soon as the page loads, so no measurement is lost waiting for the banner. Uncheck it only if Google Consent Mode is already handled elsewhere on the page: unchecked means off here — no default from this tag, no update from the CMP — and not \u0027fall back to the setting stored in my Sirdata account\u0027, which this page never reads.",
+        "help": "Leave this checked to let the template set the Google Consent Mode default state. In the automatic configuration, in the EEA, the United Kingdom, Switzerland, Brazil and the French overseas territories, every signal starts denied except security. In the United States, functionality starts granted too. Everywhere else, every signal starts granted. In this configuration, security stays granted even after a refusal. A returning visitor\u0027s recorded choice is replayed as soon as the page loads, so no measurement is lost waiting for the banner. Uncheck it only if Google Consent Mode is already handled elsewhere on the page: unchecked means off here — no default from this tag, no update from the CMP — and not \u0027fall back to the setting stored in my Sirdata account\u0027, which this page never reads.",
         "type": "CHECKBOX",
         "name": "consentMode",
         "checkboxText": "Activate Google Consent Mode",
@@ -264,7 +264,7 @@ ___TEMPLATE_PARAMETERS___
           },
           {
             "param": {
-              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for functionality purposes. If every row that uses this signal grants it, it stays granted even after the visitor refuses.",
+              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for functionality purposes. If every rule that uses this signal sets it to granted, it stays granted even after the visitor refuses. If any of these rules sets it to denied, it follows the visitor\u0027s choice for all of them. Set it to granted only for storage that does not require consent.",
               "macrosInSelect": false,
               "selectItems": [
                 {
@@ -290,7 +290,7 @@ ___TEMPLATE_PARAMETERS___
           },
           {
             "param": {
-              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for security purposes. If every row that uses this signal grants it, it stays granted even after the visitor refuses.",
+              "help": "If set to denied, Google\u0027s tags and pixels won\u0027t read or write cookies for security purposes. If every rule that uses this signal sets it to granted, it stays granted even after the visitor refuses. If any of these rules sets it to denied, it follows the visitor\u0027s choice for all of them. Set it to granted only for storage that does not require consent. The automatic configuration grants it.",
               "macrosInSelect": false,
               "selectItems": [
                 {
@@ -3022,9 +3022,16 @@ const loadCmpScript = () => {
   });
 };
 
-if (!cmpLoaded && data.partnerId && data.configId) {
+const requestsCmp = !cmpLoaded && data.partnerId && data.configId;
+
+// The summary goes with the default, not with the request: a publisher who loads the CMP outside
+// this tag still gets their default from here, and the CMP has to know what it said.
+if (requestsCmp || googleConsentModeEnabled) {
   ABconsentCMP.gtmTemplateDefaultConsent = JSON.stringify(defaultConsent);
   setInWindow('ABconsentCMP', ABconsentCMP, true);
+}
+
+if (requestsCmp) {
   installTemplateMiniStubs();
   loadCmpScript();
 } else {

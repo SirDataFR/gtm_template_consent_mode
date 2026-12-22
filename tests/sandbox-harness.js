@@ -1633,6 +1633,18 @@ console.log("\n21. Activation overrides and loader ordering");
             "granted/granted"],
         ["no row uses the signal", [row("ALL", "not used", "not used")], "not used/not used"]
     ].forEach((c) => check("published summary: " + c[0], published(c[1]) === c[2], published(c[1])));
+    // The CMP may be loaded outside this tag, before it or after it. The default still comes from
+    // here, so the summary has to as well.
+    const summaryOf = (options) => run(Object.assign({sddan: SDDAN_LOCAL}, options))
+        .globals.ABconsentCMP.gtmTemplateDefaultConsent;
+    check("the summary is published when this tag requests no CMP",
+        summaryOf({}) === JSON.stringify(handoff), summaryOf({}));
+    check("the summary is published when the CMP is already on the page",
+        summaryOf({globals: {ABconsentCMP: {enableConsentMode: true}}}) === JSON.stringify(handoff),
+        summaryOf({globals: {ABconsentCMP: {enableConsentMode: true}}}));
+    check("no default, no summary: Google Consent Mode off and no CMP requested",
+        summaryOf({data: {consentMode: false}}) === undefined,
+        summaryOf({data: {consentMode: false}}));
     // One request, and it is the bundle. The page is prepared by this tag -- queues and defaults
     // -- so a request in front of the bundle would spend a round trip re-doing that work.
     check("the loader asks for the bundle and nothing in front of it",
