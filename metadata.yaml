@@ -15,6 +15,9 @@
 homepage: "https://www.abconsent.com/"
 documentation: "https://cmp.docs.sirdata.net/v/en/script-management/google-consent-mode"
 versions:
+  - sha: e2f61354f0f1af2630f2b14b66ae0d13191e95dc
+    changeNotes: fix automatic configuration for functionality_storage
+
   - sha: aae4c227353d6e87ad3ad1a40e360f98b3fe3dc4
     changeNotes: add documentation
 
